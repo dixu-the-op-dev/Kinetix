@@ -18,7 +18,7 @@ private val Context.kinetixDataStore: DataStore<Preferences> by preferencesDataS
 
 data class KinetixSettings(
     val provider: AiProvider = AiProvider.GEMINI,
-    val geminiModel: String = "gemini-2.5-flash",
+    val geminiModel: String = "gemini-3.5-flash-lite",
     val groqModel: String = "openai/gpt-oss-120b",
     val wakeWordEnabled: Boolean = false,
     val wakePhrase: String = "hey kinetix",
@@ -81,6 +81,14 @@ class KinetixPreferences(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
     }
 
+    private fun migrateGeminiModel(stored: String?): String {
+        return when (stored?.trim()) {
+            null, "", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash" ->
+                "gemini-3.5-flash-lite"
+            else -> stored.trim()
+        }
+    }
+
     val settings: Flow<KinetixSettings> = context.kinetixDataStore.data.map { p ->
         val provider = runCatching {
             AiProvider.valueOf(p[Keys.PROVIDER] ?: AiProvider.GEMINI.name)
@@ -90,8 +98,8 @@ class KinetixPreferences(private val context: Context) {
         }.getOrDefault(ThemeMode.DARK)
         KinetixSettings(
             provider = provider,
-            geminiModel = p[Keys.GEMINI_MODEL] ?: "gemini-2.5-flash",
-            groqModel = p[Keys.GROQ_MODEL] ?: "llama-3.3-70b-versatile",
+            geminiModel = migrateGeminiModel(p[Keys.GEMINI_MODEL]),
+            groqModel = p[Keys.GROQ_MODEL] ?: "openai/gpt-oss-120b",
             wakeWordEnabled = p[Keys.WAKE_WORD_ENABLED] ?: false,
             wakePhrase = p[Keys.WAKE_PHRASE] ?: "hey kinetix",
             speechLanguage = p[Keys.SPEECH_LANGUAGE] ?: "en-IN",
@@ -123,8 +131,8 @@ class KinetixPreferences(private val context: Context) {
         context.kinetixDataStore.edit { p ->
             val cur = KinetixSettings(
                 provider = runCatching { AiProvider.valueOf(p[Keys.PROVIDER] ?: AiProvider.GEMINI.name) }.getOrDefault(AiProvider.GEMINI),
-                geminiModel = p[Keys.GEMINI_MODEL] ?: "gemini-2.5-flash",
-                groqModel = p[Keys.GROQ_MODEL] ?: "llama-3.3-70b-versatile",
+                geminiModel = migrateGeminiModel(p[Keys.GEMINI_MODEL]),
+                groqModel = p[Keys.GROQ_MODEL] ?: "openai/gpt-oss-120b",
                 wakeWordEnabled = p[Keys.WAKE_WORD_ENABLED] ?: false,
                 wakePhrase = p[Keys.WAKE_PHRASE] ?: "hey kinetix",
                 speechLanguage = p[Keys.SPEECH_LANGUAGE] ?: "en-IN",

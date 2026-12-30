@@ -6,10 +6,13 @@ enum class AiProvider(val displayName: String, val models: List<String>) {
     GEMINI(
         displayName = "Gemini",
         models = listOf(
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-2.5-pro",
-            "gemini-2.0-flash"
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
+            "gemini-helium",
+            "gemini-3.5-flash",
+            "gemini-3.1-flash-lite",
+            "gemini-4-neon",
+            "gemini-4-carbon"
         )
     ),
     GROQ(

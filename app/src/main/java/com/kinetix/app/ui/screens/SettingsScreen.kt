@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.kinetix.app.BuildConfig
 import com.kinetix.app.ai.AiClientFactory
 import com.kinetix.app.ai.AiProvider
+import com.kinetix.app.ai.GeminiModelFetcher
 import com.kinetix.app.ai.GroqModelFetcher
 import com.kinetix.app.data.prefs.KinetixSettings
 import com.kinetix.app.data.security.ApiKeyStore
@@ -81,15 +82,16 @@ fun SettingsScreen(
     var modelMenuExpanded by remember { mutableStateOf(false) }
     var langMenuExpanded by remember { mutableStateOf(false) }
     var liveGroqModels by remember { mutableStateOf<List<String>>(AiProvider.GROQ.models) }
+    var liveGeminiModels by remember { mutableStateOf<List<String>>(AiProvider.GEMINI.models) }
 
-    val availableModels = if (settings.provider == AiProvider.GROQ) liveGroqModels else AiProvider.GEMINI.models
+    val availableModels = if (settings.provider == AiProvider.GROQ) liveGroqModels else liveGeminiModels
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp)
-            .padding(bottom = 108.dp)
+            .padding(bottom = 128.dp)
     ) {
         // 1. AI PROVIDER SECTION (Gemini AQ. | Groq All Free Models)
         IosSectionHeader("AI Provider")
@@ -147,7 +149,7 @@ fun SettingsScreen(
                     supportingText = {
                         Text(
                             text = if (settings.provider == AiProvider.GEMINI) {
-                                "Supports new AQ. Auth Keys (x-goog-api-key header) & restricted AIza keys."
+                                "Supports new AQ. Auth Keys (x-goog-api-key header). Tap Sync to list live models."
                             } else {
                                 "Includes all Groq free-tier models. Tap Sync to pull live account models."
                             },
@@ -170,7 +172,7 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Model Picker Dropdown + optional Sync Live (Groq) + Test API
+                // Model Picker Dropdown + Sync Live (both Gemini & Groq) + Test API
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -208,26 +210,37 @@ fun SettingsScreen(
                         }
                     }
 
-                    if (settings.provider == AiProvider.GROQ) {
-                        OutlinedButton(
-                            onClick = {
-                                testStatus = "Syncing Groq models…"
-                                scope.launch {
-                                    val res = GroqModelFetcher.fetchLiveModels(apiKeyDraft.trim())
-                                    res.onSuccess { list ->
-                                        liveGroqModels = list
-                                        testOk = true
-                                        testStatus = "Synced ${list.size} Groq models"
-                                    }.onFailure { err ->
-                                        testOk = false
-                                        testStatus = err.message ?: "Sync failed"
-                                    }
+                    OutlinedButton(
+                        onClick = {
+                            val providerName = settings.provider.displayName
+                            testStatus = "Syncing $providerName models…"
+                            scope.launch {
+                                val res = if (settings.provider == AiProvider.GROQ) {
+                                    GroqModelFetcher.fetchLiveModels(apiKeyDraft.trim())
+                                } else {
+                                    GeminiModelFetcher.fetchLiveModels(apiKeyDraft.trim())
                                 }
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Sync", color = palette.cyanBright, style = MaterialTheme.typography.labelMedium)
-                        }
+                                res.onSuccess { list ->
+                                    if (settings.provider == AiProvider.GROQ) liveGroqModels = list
+                                    else liveGeminiModels = list
+                                    onUpdateSettings { s ->
+                                        if (s.provider == AiProvider.GEMINI && !list.contains(s.geminiModel)) {
+                                            s.copy(geminiModel = list.first())
+                                        } else if (s.provider == AiProvider.GROQ && !list.contains(s.groqModel)) {
+                                            s.copy(groqModel = list.first())
+                                        } else s
+                                    }
+                                    testOk = true
+                                    testStatus = "Synced ${list.size} $providerName models"
+                                }.onFailure { err ->
+                                    testOk = false
+                                    testStatus = err.message ?: "Sync failed"
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Sync", color = palette.cyanBright, style = MaterialTheme.typography.labelMedium)
                     }
 
                     Button(

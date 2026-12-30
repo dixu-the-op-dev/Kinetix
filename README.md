@@ -5,7 +5,7 @@
 
 <br/>
 
-[![Download APK](https://img.shields.io/badge/DOWNLOAD%20APK-v1.1.0-00E5FF?style=for-the-badge&logo=android&logoColor=0B0D10)](https://github.com/dixu-the-op-dev/Kinetix/raw/main/releases/Kinetix-v1.1.0-debug.apk)
+[![Download APK](https://img.shields.io/badge/DOWNLOAD%20APK-v1.1.1-00E5FF?style=for-the-badge&logo=android&logoColor=0B0D10)](https://github.com/dixu-the-op-dev/Kinetix/raw/main/releases/Kinetix-v1.1.1-debug.apk)
 [![Latest Release](https://img.shields.io/github/v/release/dixu-the-op-dev/Kinetix?style=for-the-badge&color=38BDF8&logo=github)](https://github.com/dixu-the-op-dev/Kinetix/releases/latest)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-0284C7?style=for-the-badge&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
@@ -19,7 +19,7 @@
 
 <br/>
 
-<a href="https://github.com/dixu-the-op-dev/Kinetix/releases/tag/v1.1.0"><strong>📦 Releases</strong></a>
+<a href="https://github.com/dixu-the-op-dev/Kinetix/releases/tag/v1.1.1"><strong>📦 Releases</strong></a>
 &nbsp;&nbsp;•&nbsp;&nbsp;
 <a href="#-features"><strong>✨ Features</strong></a>
 &nbsp;&nbsp;•&nbsp;&nbsp;
@@ -54,14 +54,18 @@
 
 Switch between **Gemini** and **Groq** anytime inside **Settings**:
 
-### 🔷 Google Gemini (New `AQ.` Auth Keys Supported)
+### 🔷 Google Gemini (New `AQ.` Auth Keys + Live Sync)
 - Sends keys via the official **`x-goog-api-key`** HTTP header (no key in URL query strings).
 - Works with **new Google AI Studio `AQ.` authorization keys** and restricted `AIza` keys.
-- Built-in models:
-  - `gemini-2.5-flash` *(default)*
-  - `gemini-2.5-flash-lite`
-  - `gemini-2.5-pro`
-  - `gemini-2.0-flash`
+- Tap **Sync** in Settings to fetch all live `generateContent` models directly from Google AI Studio.
+- Pre-populated active models:
+  - `gemini-3.5-flash-lite` *(default — fast & free-tier friendly)*
+  - `gemini-3.8-flash`
+  - `gemini-helium`
+  - `gemini-3.5-flash`
+  - `gemini-3.1-flash-lite`
+  - `gemini-4-neon`
+  - `gemini-4-carbon`
 
 ### ⚡ Groq Console (All Free-Tier Models + Live Sync)
 - Tap **Sync** in Settings to fetch every active chat/reasoning model enabled on your Groq account live from `GET /openai/v1/models`.

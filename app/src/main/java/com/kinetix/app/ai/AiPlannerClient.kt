@@ -100,7 +100,7 @@ object AgentJsonParser {
 
 class GeminiPlannerClient(
     private val apiKey: String,
-    private val model: String = "gemini-2.5-flash",
+    private val model: String = "gemini-3.5-flash-lite",
     private val httpClient: OkHttpClient = defaultHttpClient()
 ) : AiPlannerClient {
 
@@ -140,9 +140,11 @@ class GeminiPlannerClient(
             httpClient.newCall(httpRequest).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    val hint = if (resp.code == 401 && cleanedKey.startsWith("AQ.")) {
-                        " (New AQ. keys can take ~1 min to activate)"
-                    } else ""
+                    val hint = when {
+                        resp.code == 404 -> " (Model '$model' unavailable — tap Sync in Settings)"
+                        resp.code == 401 && cleanedKey.startsWith("AQ.") -> " (New AQ. keys can take ~1 min to activate)"
+                        else -> ""
+                    }
                     throw IllegalStateException("Gemini HTTP ${resp.code}$hint: ${body.take(160)}")
                 }
                 AgentJsonParser.parseGeminiResponseBody(body)
@@ -174,11 +176,15 @@ class GeminiPlannerClient(
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             httpClient.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    val hint = if (resp.code == 401 && cleanedKey.startsWith("AQ.")) {
-                        " — new AQ. key may need ~1 min to activate"
-                    } else ""
-                    throw IllegalStateException("Gemini error HTTP ${resp.code}$hint")
+                    val hint = when {
+                        resp.code == 404 -> " — model '$model' not found; tap Sync to pick a live model"
+                        resp.code == 401 && cleanedKey.startsWith("AQ.") -> " — new AQ. key may need ~1 min to activate"
+                        else -> ""
+                    }
+                    val detail = body.replace(Regex("\\s+"), " ").take(120)
+                    throw IllegalStateException("Gemini HTTP ${resp.code}$hint${if (detail.isNotEmpty()) "\n$detail" else ""}")
                 }
                 val keyType = if (cleanedKey.startsWith("AQ.")) "AQ. Auth Key" else "Standard Key"
                 "Connected to Gemini ($model • $keyType)"
@@ -290,6 +296,52 @@ object GroqModelFetcher {
                     }
                     .sorted()
                 if (ids.isEmpty()) AiProvider.GROQ.models else ids
+            }
+        }
+    }
+}
+
+object GeminiModelFetcher {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Fetches live Gemini models supporting generateContent using the x-goog-api-key header
+     * (compatible with both AQ. Auth Keys and restricted AIza keys).
+     */
+    suspend fun fetchLiveModels(apiKey: String): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanedKey = apiKey.trim()
+            require(cleanedKey.isNotBlank()) { "Add your Gemini API key (AQ.…) to sync live models." }
+            val req = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100")
+                .addHeader("x-goog-api-key", cleanedKey)
+                .get()
+                .build()
+            defaultHttpClient().newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Gemini models HTTP ${resp.code}: ${body.take(120)}")
+                }
+                val root = json.parseToJsonElement(body).jsonObject
+                val ids = root["models"]?.jsonArray.orEmpty()
+                    .mapNotNull { el ->
+                        val obj = el.jsonObject
+                        val methods = obj["supportedGenerationMethods"]?.jsonArray
+                            ?.mapNotNull { it.jsonPrimitive.content }.orEmpty()
+                        val name = obj["name"]?.jsonPrimitive?.content?.removePrefix("models/") ?: return@mapNotNull null
+                        if (methods.contains("generateContent") && name.startsWith("gemini-")) name else null
+                    }
+                    .filterNot { id ->
+                        val lower = id.lowercase()
+                        lower.contains("embedding") || lower.contains("imagen") ||
+                            lower.contains("veo") || lower.contains("tts") ||
+                            lower.contains("lyria") || lower.contains("aqa") ||
+                            lower.contains("2.5-") || lower.contains("2.0-") ||
+                            lower.contains("1.5-") || lower.contains("4-argon")
+                    }
+                    .distinct()
+                    .sortedDescending()
+                if (ids.isEmpty()) AiProvider.GEMINI.models else ids
             }
         }
     }
