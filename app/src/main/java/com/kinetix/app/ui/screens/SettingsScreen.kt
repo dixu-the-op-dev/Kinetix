@@ -46,9 +46,11 @@ import androidx.compose.ui.unit.dp
 import com.kinetix.app.BuildConfig
 import com.kinetix.app.ai.AiClientFactory
 import com.kinetix.app.ai.AiProvider
+import com.kinetix.app.ai.GroqModelFetcher
 import com.kinetix.app.data.prefs.KinetixSettings
 import com.kinetix.app.data.security.ApiKeyStore
 import com.kinetix.app.ui.components.GlassCard
+import com.kinetix.app.ui.components.IosSectionHeader
 import com.kinetix.app.ui.components.StatusPill
 import com.kinetix.app.ui.theme.LocalKinetixPalette
 import com.kinetix.app.ui.theme.ThemeMode
@@ -78,28 +80,29 @@ fun SettingsScreen(
     var testOk by remember(settings.provider) { mutableStateOf(false) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
     var langMenuExpanded by remember { mutableStateOf(false) }
+    var liveGroqModels by remember { mutableStateOf<List<String>>(AiProvider.GROQ.models) }
+
+    val availableModels = if (settings.provider == AiProvider.GROQ) liveGroqModels else AiProvider.GEMINI.models
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 18.dp)
+            .padding(bottom = 108.dp)
     ) {
-        // 1. AI PROVIDER SECTION (Gemini | Groq)
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+        // 1. AI PROVIDER SECTION (Gemini AQ. | Groq All Free Models)
+        IosSectionHeader("AI Provider")
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text("AI Provider", color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Segmented Toggle
+                // iOS Segmented Control
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(palette.pillInactive)
-                        .padding(4.dp)
+                        .background(Color(0xFF0A0D12))
+                        .border(0.75.dp, palette.hairlineRim, RoundedCornerShape(14.dp))
+                        .padding(3.dp)
                 ) {
                     AiProvider.entries.forEach { provider ->
                         val selected = settings.provider == provider
@@ -109,14 +112,14 @@ fun SettingsScreen(
                                 .clip(RoundedCornerShape(11.dp))
                                 .background(if (selected) palette.surfaceElevated else Color.Transparent)
                                 .border(
-                                    width = if (selected) 1.dp else 0.dp,
-                                    color = if (selected) palette.cyanPrimary.copy(alpha = 0.5f) else Color.Transparent,
+                                    width = if (selected) 0.75.dp else 0.dp,
+                                    color = if (selected) Color(0x44FFFFFF) else Color.Transparent,
                                     shape = RoundedCornerShape(11.dp)
                                 )
                                 .clickable {
                                     onUpdateSettings { it.copy(provider = provider) }
                                 }
-                                .padding(vertical = 10.dp),
+                                .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -139,10 +142,22 @@ fun SettingsScreen(
                     },
                     label = { Text("${settings.provider.displayName} API Key") },
                     placeholder = {
-                        Text(if (settings.provider == AiProvider.GEMINI) "AIza…" else "gsk_…")
+                        Text(if (settings.provider == AiProvider.GEMINI) "AQ.…" else "gsk_…")
+                    },
+                    supportingText = {
+                        Text(
+                            text = if (settings.provider == AiProvider.GEMINI) {
+                                "Supports new AQ. Auth Keys (x-goog-api-key header) & restricted AIza keys."
+                            } else {
+                                "Includes all Groq free-tier models. Tap Sync to pull live account models."
+                            },
+                            color = palette.textMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = palette.cyanPrimary,
                         unfocusedBorderColor = palette.hairlineRim,
@@ -155,21 +170,30 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Model Picker + Test Connection
+                // Model Picker Dropdown + optional Sync Live (Groq) + Test API
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box {
-                        OutlinedButton(onClick = { modelMenuExpanded = true }) {
-                            Text(settings.activeModel, color = palette.textPrimary, style = MaterialTheme.typography.bodySmall)
+                    Box(modifier = Modifier.weight(1f)) {
+                        OutlinedButton(
+                            onClick = { modelMenuExpanded = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = settings.activeModel,
+                                color = palette.textPrimary,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1
+                            )
                         }
                         DropdownMenu(
                             expanded = modelMenuExpanded,
                             onDismissRequest = { modelMenuExpanded = false }
                         ) {
-                            settings.provider.models.forEach { m ->
+                            availableModels.forEach { m ->
                                 DropdownMenuItem(
                                     text = { Text(m) },
                                     onClick = {
@@ -183,6 +207,29 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    if (settings.provider == AiProvider.GROQ) {
+                        OutlinedButton(
+                            onClick = {
+                                testStatus = "Syncing Groq models…"
+                                scope.launch {
+                                    val res = GroqModelFetcher.fetchLiveModels(apiKeyDraft.trim())
+                                    res.onSuccess { list ->
+                                        liveGroqModels = list
+                                        testOk = true
+                                        testStatus = "Synced ${list.size} Groq models"
+                                    }.onFailure { err ->
+                                        testOk = false
+                                        testStatus = err.message ?: "Sync failed"
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Sync", color = palette.cyanBright, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
                     Button(
                         onClick = {
                             testStatus = "Testing…"
@@ -197,12 +244,13 @@ fun SettingsScreen(
                                 testStatus = result.getOrElse { it.message ?: "Connection failed" }
                             }
                         },
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = palette.cyanPrimary,
                             contentColor = palette.background
                         )
                     ) {
-                        Text("Test API", style = MaterialTheme.typography.labelMedium)
+                        Text("Test", style = MaterialTheme.typography.labelMedium)
                     }
                 }
 
@@ -217,8 +265,11 @@ fun SettingsScreen(
             }
         }
 
+        Spacer(modifier = Modifier.height(18.dp))
+
         // 2. VOICE & WAKE WORD SECTION
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+        IosSectionHeader("Voice & Wake Word")
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 SettingsSwitchRow(
                     title = "Wake Word Detection",
@@ -229,13 +280,14 @@ fun SettingsScreen(
                         onToggleWakeWord(v)
                     }
                 )
-                HorizontalDivider(color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     OutlinedTextField(
                         value = settings.wakePhrase,
                         onValueChange = { v -> onUpdateSettings { it.copy(wakePhrase = v) } },
                         label = { Text("Wake Phrase") },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = palette.cyanPrimary,
                             unfocusedBorderColor = palette.hairlineRim,
@@ -252,7 +304,7 @@ fun SettingsScreen(
                     ) {
                         Text("Speech Language", color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
                         Box {
-                            OutlinedButton(onClick = { langMenuExpanded = true }) {
+                            OutlinedButton(onClick = { langMenuExpanded = true }, shape = RoundedCornerShape(12.dp)) {
                                 Text(settings.speechLanguage, color = palette.cyanPrimary)
                             }
                             DropdownMenu(
@@ -287,7 +339,7 @@ fun SettingsScreen(
                         colors = SliderDefaults.colors(thumbColor = palette.cyanPrimary, activeTrackColor = palette.cyanPrimary)
                     )
                 }
-                HorizontalDivider(color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
                 SettingsSwitchRow(
                     title = "Audio Chime",
                     subtitle = "Play subtle chime on wake & done",
@@ -297,19 +349,22 @@ fun SettingsScreen(
             }
         }
 
-        // 3. OVERLAYS & HAND MINI-TAB SECTION
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // 3. DYNAMIC ISLAND & OVERLAYS
+        IosSectionHeader("Dynamic Island & Overlays")
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 SettingsSwitchRow(
-                    title = "Floating Jarvis Pill",
-                    subtitle = "System-wide top-center draggable overlay",
+                    title = "Dynamic Island Voice Bar",
+                    subtitle = "iOS-style morphing pill over all apps",
                     checked = settings.floatingPillEnabled,
                     onCheckedChange = { v ->
                         onUpdateSettings { it.copy(floatingPillEnabled = v) }
                         onToggleFloatingPill(v)
                     }
                 )
-                HorizontalDivider(color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
                 SettingsSwitchRow(
                     title = "Floating Gesture Mini-Tab",
                     subtitle = "Bottom-right resizable Camera + 21-pt hand",
@@ -319,14 +374,14 @@ fun SettingsScreen(
                         onToggleGestureTab(v)
                     }
                 )
-                HorizontalDivider(color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
                 SettingsSwitchRow(
                     title = "Low-RAM Lite Mode",
                     subtitle = "Optimized for ~3 GB RAM devices (default ON)",
                     checked = settings.lowRamLiteMode,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(lowRamLiteMode = v) } }
                 )
-                HorizontalDivider(color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -343,7 +398,7 @@ fun SettingsScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (selected) palette.cyanDeep.copy(alpha = 0.35f) else palette.pillInactive)
                                     .border(
-                                        1.dp,
+                                        0.75.dp,
                                         if (selected) palette.cyanPrimary else palette.hairlineRim,
                                         RoundedCornerShape(10.dp)
                                     )
@@ -355,10 +410,11 @@ fun SettingsScreen(
                         }
                     }
                 }
-                HorizontalDivider(color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
                 Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     OutlinedButton(
                         onClick = onResetMiniTabBounds,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Reset Mini-Tab Position & Size", color = palette.textPrimary)
@@ -367,29 +423,32 @@ fun SettingsScreen(
             }
         }
 
-        // 4. PERMISSIONS & SYSTEM + THEME
-        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 20.dp) {
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // 4. SYSTEM & PERMISSIONS
+        IosSectionHeader("System & Permissions")
+        GlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
                 PermissionRow("Accessibility Service", accessibilityConnected) {
                     PermissionHelper.openAccessibilitySettings(context)
                 }
-                HorizontalDivider(color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
                 PermissionRow("Display Over Other Apps", PermissionHelper.hasOverlay(context)) {
                     PermissionHelper.openOverlaySettings(context)
                 }
-                HorizontalDivider(color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
                 PermissionRow("Microphone", PermissionHelper.hasMicrophone(context)) {
                     onRequestPermissions()
                 }
-                HorizontalDivider(color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
                 PermissionRow("Camera", PermissionHelper.hasCamera(context)) {
                     onRequestPermissions()
                 }
-                HorizontalDivider(color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
                 PermissionRow("Notifications", PermissionHelper.hasNotifications(context)) {
                     onRequestPermissions()
                 }
-                HorizontalDivider(color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = palette.hairlineRim, modifier = Modifier.padding(horizontal = 16.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -397,7 +456,7 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Theme", color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text("Appearance", color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ThemeMode.entries.forEach { mode ->
                             val selected = settings.themeMode == mode
@@ -406,7 +465,7 @@ fun SettingsScreen(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (selected) palette.cyanDeep.copy(alpha = 0.35f) else palette.pillInactive)
                                     .border(
-                                        1.dp,
+                                        0.75.dp,
                                         if (selected) palette.cyanPrimary else palette.hairlineRim,
                                         RoundedCornerShape(10.dp)
                                     )
@@ -425,6 +484,7 @@ fun SettingsScreen(
             }
         }
 
+        Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = "KINETIX v${BuildConfig.VERSION_NAME} • ${if (accessibilityConnected) "Agent Enabled" else "Accessibility Off"}",
             color = palette.textMuted,
@@ -458,9 +518,10 @@ private fun SettingsSwitchRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = palette.cyanPrimary,
-                uncheckedThumbColor = palette.textSecondary,
-                uncheckedTrackColor = palette.pillInactive
+                checkedTrackColor = Color(0xFF30D158),
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = Color(0xFF39393D),
+                uncheckedBorderColor = Color.Transparent
             )
         )
     }

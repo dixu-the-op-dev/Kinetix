@@ -106,7 +106,8 @@ class GeminiPlannerClient(
 
     override suspend fun planNextAction(request: PlannerRequest): Result<AgentAction> = withContext(Dispatchers.IO) {
         runCatching {
-            require(apiKey.isNotBlank()) { "Gemini API key is missing. Add it in Settings." }
+            val cleanedKey = apiKey.trim()
+            require(cleanedKey.isNotBlank()) { "Gemini API key is missing. Add your AQ. key in Settings." }
             val payload = buildJsonObject {
                 put("system_instruction", buildJsonObject {
                     put("parts", buildJsonArray {
@@ -127,16 +128,22 @@ class GeminiPlannerClient(
                 })
             }.toString()
 
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+            // Supports both new Google AI Studio AQ. auth keys and restricted AIza keys via header.
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
             val httpRequest = Request.Builder()
                 .url(url)
+                .addHeader("x-goog-api-key", cleanedKey)
+                .addHeader("Content-Type", "application/json")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
             httpClient.newCall(httpRequest).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("Gemini HTTP ${resp.code}: ${body.take(180)}")
+                    val hint = if (resp.code == 401 && cleanedKey.startsWith("AQ.")) {
+                        " (New AQ. keys can take ~1 min to activate)"
+                    } else ""
+                    throw IllegalStateException("Gemini HTTP ${resp.code}$hint: ${body.take(160)}")
                 }
                 AgentJsonParser.parseGeminiResponseBody(body)
             }
@@ -145,7 +152,8 @@ class GeminiPlannerClient(
 
     override suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            require(apiKey.isNotBlank()) { "Enter your Gemini API key first." }
+            val cleanedKey = apiKey.trim()
+            require(cleanedKey.isNotBlank()) { "Enter your Gemini API key (AQ.…) first." }
             val payload = buildJsonObject {
                 put("contents", buildJsonArray {
                     add(buildJsonObject {
@@ -158,13 +166,22 @@ class GeminiPlannerClient(
                     put("responseMimeType", "application/json")
                 })
             }.toString()
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
-            val req = Request.Builder().url(url).post(payload.toRequestBody(JSON_MEDIA_TYPE)).build()
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+            val req = Request.Builder()
+                .url(url)
+                .addHeader("x-goog-api-key", cleanedKey)
+                .addHeader("Content-Type", "application/json")
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("Gemini error HTTP ${resp.code}")
+                    val hint = if (resp.code == 401 && cleanedKey.startsWith("AQ.")) {
+                        " — new AQ. key may need ~1 min to activate"
+                    } else ""
+                    throw IllegalStateException("Gemini error HTTP ${resp.code}$hint")
                 }
-                "Connected to Gemini ($model)"
+                val keyType = if (cleanedKey.startsWith("AQ.")) "AQ. Auth Key" else "Standard Key"
+                "Connected to Gemini ($model • $keyType)"
             }
         }
     }
@@ -172,13 +189,14 @@ class GeminiPlannerClient(
 
 class GroqPlannerClient(
     private val apiKey: String,
-    private val model: String = "llama-3.3-70b-versatile",
+    private val model: String = "openai/gpt-oss-120b",
     private val httpClient: OkHttpClient = defaultHttpClient()
 ) : AiPlannerClient {
 
     override suspend fun planNextAction(request: PlannerRequest): Result<AgentAction> = withContext(Dispatchers.IO) {
         runCatching {
-            require(apiKey.isNotBlank()) { "Groq API key is missing. Add it in Settings." }
+            val cleanedKey = apiKey.trim()
+            require(cleanedKey.isNotBlank()) { "Groq API key is missing. Add it in Settings." }
             val payload = buildJsonObject {
                 put("model", model)
                 put("temperature", 0.2)
@@ -197,7 +215,7 @@ class GroqPlannerClient(
 
             val httpRequest = Request.Builder()
                 .url("https://api.groq.com/openai/v1/chat/completions")
-                .addHeader("Authorization", "Bearer $apiKey")
+                .addHeader("Authorization", "Bearer $cleanedKey")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
 
@@ -213,7 +231,8 @@ class GroqPlannerClient(
 
     override suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            require(apiKey.isNotBlank()) { "Enter your Groq API key first." }
+            val cleanedKey = apiKey.trim()
+            require(cleanedKey.isNotBlank()) { "Enter your Groq API key first." }
             val payload = buildJsonObject {
                 put("model", model)
                 put("response_format", buildJsonObject { put("type", "json_object") })
@@ -226,7 +245,7 @@ class GroqPlannerClient(
             }.toString()
             val req = Request.Builder()
                 .url("https://api.groq.com/openai/v1/chat/completions")
-                .addHeader("Authorization", "Bearer $apiKey")
+                .addHeader("Authorization", "Bearer $cleanedKey")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                 .build()
             httpClient.newCall(req).execute().use { resp ->
@@ -234,6 +253,43 @@ class GroqPlannerClient(
                     throw IllegalStateException("Groq error HTTP ${resp.code}")
                 }
                 "Connected to Groq ($model)"
+            }
+        }
+    }
+}
+
+object GroqModelFetcher {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /**
+     * Fetches live active chat/reasoning models directly from Groq Console API
+     * (filtering out audio/whisper/tts/guard models).
+     */
+    suspend fun fetchLiveModels(apiKey: String): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val cleanedKey = apiKey.trim()
+            require(cleanedKey.isNotBlank()) { "Add your Groq API key to sync live models." }
+            val req = Request.Builder()
+                .url("https://api.groq.com/openai/v1/models")
+                .addHeader("Authorization", "Bearer $cleanedKey")
+                .get()
+                .build()
+            defaultHttpClient().newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Groq models HTTP ${resp.code}")
+                }
+                val root = json.parseToJsonElement(body).jsonObject
+                val ids = root["data"]?.jsonArray.orEmpty()
+                    .mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.content }
+                    .filterNot { id ->
+                        val lower = id.lowercase()
+                        lower.contains("whisper") || lower.contains("tts") ||
+                            lower.contains("playai") || lower.contains("guard") ||
+                            lower.contains("safeguard") || lower.contains("compound")
+                    }
+                    .sorted()
+                if (ids.isEmpty()) AiProvider.GROQ.models else ids
             }
         }
     }

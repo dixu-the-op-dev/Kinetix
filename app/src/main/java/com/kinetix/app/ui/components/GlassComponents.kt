@@ -59,26 +59,60 @@ import com.kinetix.app.ui.theme.LocalKinetixPalette
 import kotlin.math.sin
 
 /**
- * Clean obsidian liquid glass container with 1dp specular hairline rim.
+ * Clean obsidian iOS Liquid Glass container with top specular sheen & 0.75dp hairline rim.
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 22.dp,
     borderColor: Color? = null,
     backgroundColor: Color? = null,
     content: @Composable () -> Unit
 ) {
     val palette = LocalKinetixPalette.current
     val shape = RoundedCornerShape(cornerRadius)
+    val baseFill = backgroundColor ?: palette.surface
     Box(
         modifier = modifier
             .clip(shape)
-            .background(backgroundColor ?: palette.surface)
-            .border(1.dp, borderColor ?: palette.hairlineRim, shape)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        baseFill.copy(alpha = 0.96f),
+                        baseFill.copy(alpha = 0.88f)
+                    )
+                )
+            )
+            .border(
+                width = 0.75.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        borderColor ?: Color(0x2FFFFFFF),
+                        borderColor?.copy(alpha = 0.5f) ?: Color(0x0DFFFFFF)
+                    )
+                ),
+                shape = shape
+            )
     ) {
         content()
     }
+}
+
+/**
+ * iOS-style subtle uppercase inset section header.
+ */
+@Composable
+fun IosSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalKinetixPalette.current
+    Text(
+        text = title.uppercase(),
+        color = palette.textMuted,
+        style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+        modifier = modifier.padding(start = 14.dp, bottom = 6.dp)
+    )
 }
 
 /**

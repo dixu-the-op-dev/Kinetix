@@ -19,7 +19,7 @@ private val Context.kinetixDataStore: DataStore<Preferences> by preferencesDataS
 data class KinetixSettings(
     val provider: AiProvider = AiProvider.GEMINI,
     val geminiModel: String = "gemini-2.5-flash",
-    val groqModel: String = "llama-3.3-70b-versatile",
+    val groqModel: String = "openai/gpt-oss-120b",
     val wakeWordEnabled: Boolean = false,
     val wakePhrase: String = "hey kinetix",
     val speechLanguage: String = "en-IN",

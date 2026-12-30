@@ -351,9 +351,10 @@ private fun GestureToggleRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
-                checkedTrackColor = palette.cyanPrimary,
-                uncheckedThumbColor = palette.textSecondary,
-                uncheckedTrackColor = palette.pillInactive
+                checkedTrackColor = Color(0xFF30D158),
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = Color(0xFF39393D),
+                uncheckedBorderColor = Color.Transparent
             )
         )
     }

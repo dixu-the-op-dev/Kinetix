@@ -56,12 +56,16 @@ object OverlayController {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    private var pillView: View? = null
+    private var pillView: LinearLayout? = null
     private var pillParams: WindowManager.LayoutParams? = null
     private var pillStatusText: TextView? = null
-    private var pillDotView: View? = null
+    private var pillTitleRow: View? = null
+    private var pillStopBtn: View? = null
+    private var pillEqualizer: DynamicIslandEqualizerView? = null
     private var pillRobotView: MiniPixelJarvisView? = null
     private var pillWindowManager: WindowManager? = null
+    private var pillExpanded: Boolean = false
+    private var pillAnimator: ValueAnimator? = null
 
     private var miniTabContainer: FrameLayout? = null
     private var miniTabParams: WindowManager.LayoutParams? = null
@@ -107,8 +111,17 @@ object OverlayController {
         ).roundToInt()
     }
 
+    private fun createIslandBg(context: Context, strokeColorHex: String): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(context, 999f).toFloat()
+            setColor(Color.parseColor("#FA000000")) // True OLED iOS Dynamic Island black
+            setStroke(dp(context, 1f), Color.parseColor(strokeColorHex))
+        }
+    }
+
     // -------------------------------------------------------------------------
-    // 1. FLOATING JARVIS VOICE PILL
+    // 1. iOS DYNAMIC ISLAND VOICE BAR (Morphs compact ↔ expanded)
     // -------------------------------------------------------------------------
     @SuppressLint("ClickableViewAccessibility")
     fun showVoicePill(
@@ -125,65 +138,60 @@ object OverlayController {
             val container = LinearLayout(appCtx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(appCtx, 12f), dp(appCtx, 8f), dp(appCtx, 10f), dp(appCtx, 8f))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(appCtx, 28f).toFloat()
-                    setColor(Color.parseColor("#E614181F"))
-                    setStroke(dp(appCtx, 1f), Color.parseColor("#4400E5FF"))
-                }
-                elevation = dp(appCtx, 10f).toFloat()
+                setPadding(dp(appCtx, 10f), dp(appCtx, 6f), dp(appCtx, 10f), dp(appCtx, 6f))
+                background = createIslandBg(appCtx, "#2EFFFFFF")
+                elevation = dp(appCtx, 14f).toFloat()
             }
 
             val robot = MiniPixelJarvisView(appCtx).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(appCtx, 30f), dp(appCtx, 30f)).apply {
-                    marginEnd = dp(appCtx, 10f)
+                layoutParams = LinearLayout.LayoutParams(dp(appCtx, 26f), dp(appCtx, 26f)).apply {
+                    marginEnd = dp(appCtx, 9f)
                 }
             }
 
             val textCol = LinearLayout(appCtx).apply {
                 orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
 
             val titleRow = LinearLayout(appCtx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-            }
-            val dot = View(appCtx).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(appCtx, 6f), dp(appCtx, 6f)).apply {
-                    marginEnd = dp(appCtx, 5f)
-                }
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#00E5FF"))
-                }
+                visibility = View.GONE
             }
             val title = TextView(appCtx).apply {
                 text = "KINETIX"
-                setTextColor(Color.parseColor("#E6F6FF"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                letterSpacing = 0.14f
+                setTextColor(Color.parseColor("#AAFFFFFF"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                letterSpacing = 0.16f
             }
-            titleRow.addView(dot)
             titleRow.addView(title)
 
             val status = TextView(appCtx).apply {
                 text = AgentRuntimeState.statusLabel.value
-                setTextColor(Color.parseColor("#38BDF8"))
+                setTextColor(Color.parseColor("#F5FAFF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
             }
             textCol.addView(titleRow)
             textCol.addView(status)
 
+            val equalizer = DynamicIslandEqualizerView(appCtx).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(appCtx, 26f), dp(appCtx, 20f)).apply {
+                    marginStart = dp(appCtx, 6f)
+                }
+            }
+
             val stopBtn = TextView(appCtx).apply {
                 text = "✕"
                 setTextColor(Color.parseColor("#9AA4B2"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(appCtx, 28f), dp(appCtx, 28f)).apply {
-                    marginStart = dp(appCtx, 8f)
+                visibility = View.GONE
+                layoutParams = LinearLayout.LayoutParams(dp(appCtx, 24f), dp(appCtx, 24f)).apply {
+                    marginStart = dp(appCtx, 6f)
                 }
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
@@ -197,27 +205,29 @@ object OverlayController {
 
             container.addView(robot)
             container.addView(textCol)
+            container.addView(equalizer)
             container.addView(stopBtn)
 
             val metrics = appCtx.resources.displayMetrics
+            val compactW = dp(appCtx, 174f)
+            val compactH = dp(appCtx, 40f)
             val params = WindowManager.LayoutParams(
-                dp(appCtx, 236f),
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                compactW,
+                compactH,
                 winType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = ((metrics.widthPixels - dp(appCtx, 236f)) / 2).coerceAtLeast(16)
-                y = dp(appCtx, 48f)
+                x = ((metrics.widthPixels - compactW) / 2).coerceAtLeast(16)
+                y = dp(appCtx, 12f)
             }
 
-            // Load persisted pill position asynchronously
             scope.launch {
                 val s = prefs.settings.first()
                 if (s.pillX >= 0) {
-                    params.x = s.pillX.coerceIn(0, (metrics.widthPixels - dp(appCtx, 236f)).coerceAtLeast(0))
-                    params.y = s.pillY.coerceIn(24, (metrics.heightPixels - dp(appCtx, 80f)).coerceAtLeast(24))
+                    params.x = s.pillX.coerceIn(0, (metrics.widthPixels - compactW).coerceAtLeast(0))
+                    params.y = s.pillY.coerceIn(8, (metrics.heightPixels - dp(appCtx, 80f)).coerceAtLeast(8))
                     runCatching { pillWindowManager?.updateViewLayout(container, params) }
                 }
             }
@@ -256,8 +266,8 @@ object OverlayController {
                         if (abs(dx) > 10 || abs(dy) > 10) {
                             dragged = true
                             mainHandler.removeCallbacks(longPressRunnable)
-                            params.x = (initialX + dx).coerceIn(0, (metrics.widthPixels - container.width).coerceAtLeast(0))
-                            params.y = (initialY + dy).coerceIn(0, (metrics.heightPixels - container.height).coerceAtLeast(0))
+                            params.x = (initialX + dx).coerceIn(0, (metrics.widthPixels - params.width).coerceAtLeast(0))
+                            params.y = (initialY + dy).coerceIn(0, (metrics.heightPixels - params.height).coerceAtLeast(0))
                             runCatching { wm.updateViewLayout(container, params) }
                         }
                         true
@@ -280,36 +290,88 @@ object OverlayController {
                 pillView = container
                 pillParams = params
                 pillStatusText = status
-                pillDotView = dot
+                pillTitleRow = titleRow
+                pillStopBtn = stopBtn
+                pillEqualizer = equalizer
                 pillRobotView = robot
                 pillWindowManager = wm
+                pillExpanded = false
             }
         }
     }
 
     fun updateVoicePill(state: JarvisState, label: String, rms: Float) {
         mainHandler.post {
-            pillStatusText?.text = label
-            val colorHex = when (state) {
+            val container = pillView ?: return@post
+            val params = pillParams ?: return@post
+            val wm = pillWindowManager ?: return@post
+            val ctx = container.context
+            val metrics = ctx.resources.displayMetrics
+
+            val shouldExpand = state != JarvisState.IDLE
+            val strokeHex = when (state) {
+                JarvisState.LISTENING -> "#8800E5FF"
+                JarvisState.THINKING -> "#6638BDF8"
+                JarvisState.EXECUTING -> "#7700E5FF"
+                JarvisState.ERROR -> "#88FBBF24"
+                JarvisState.SUCCESS -> "#8834D399"
+                JarvisState.IDLE -> "#2EFFFFFF"
+            }
+            val textColorHex = when (state) {
                 JarvisState.ERROR -> "#FBBF24"
                 JarvisState.SUCCESS -> "#34D399"
-                else -> "#00E5FF"
+                JarvisState.LISTENING, JarvisState.EXECUTING -> "#00E5FF"
+                JarvisState.THINKING -> "#38BDF8"
+                JarvisState.IDLE -> "#E2E8F0"
             }
-            (pillDotView?.background as? GradientDrawable)?.setColor(Color.parseColor(colorHex))
-            pillStatusText?.setTextColor(Color.parseColor(colorHex))
+            container.background = createIslandBg(ctx, strokeHex)
+            pillStatusText?.text = label
+            pillStatusText?.setTextColor(Color.parseColor(textColorHex))
+            pillTitleRow?.visibility = if (shouldExpand) View.VISIBLE else View.GONE
+            pillStopBtn?.visibility = if (shouldExpand) View.VISIBLE else View.GONE
             pillRobotView?.updateState(state, rms)
+            pillEqualizer?.update(active = shouldExpand, rms = rms, colorHex = textColorHex)
+
+            if (shouldExpand != pillExpanded) {
+                pillExpanded = shouldExpand
+                val targetW = dp(ctx, if (shouldExpand) 292f else 174f)
+                val targetH = dp(ctx, if (shouldExpand) 52f else 40f)
+                val startW = params.width
+                val startH = params.height
+                val centerX = params.x + startW / 2
+                pillAnimator?.cancel()
+                pillAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 280L
+                    interpolator = DecelerateInterpolator(1.6f)
+                    addUpdateListener { anim ->
+                        val f = anim.animatedValue as Float
+                        val curW = (startW + (targetW - startW) * f).roundToInt()
+                        val curH = (startH + (targetH - startH) * f).roundToInt()
+                        params.width = curW
+                        params.height = curH
+                        params.x = (centerX - curW / 2).coerceIn(8, (metrics.widthPixels - curW - 8).coerceAtLeast(8))
+                        runCatching { wm.updateViewLayout(container, params) }
+                    }
+                    start()
+                }
+            }
         }
     }
 
     fun hideVoicePill() {
         mainHandler.post {
+            pillAnimator?.cancel()
+            pillAnimator = null
             pillView?.let { v -> runCatching { pillWindowManager?.removeView(v) } }
             pillView = null
             pillParams = null
             pillStatusText = null
-            pillDotView = null
+            pillTitleRow = null
+            pillStopBtn = null
+            pillEqualizer = null
             pillRobotView = null
             pillWindowManager = null
+            pillExpanded = false
         }
     }
 
@@ -897,5 +959,51 @@ private class MiniPixelJarvisView(context: Context) : View(context) {
         // Body
         rect(3, 9, 6, 3, body)
         rect(5, 10, 2, 1, core)
+    }
+}
+
+/**
+ * Compact 5-bar iOS Dynamic Island audio equalizer reactive to speech RMS.
+ */
+private class DynamicIslandEqualizerView(context: Context) : View(context) {
+    private var active: Boolean = false
+    private var rms: Float = 0f
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#00E5FF")
+        style = Paint.Style.FILL
+    }
+    private val weights = floatArrayOf(0.42f, 0.78f, 1.0f, 0.72f, 0.38f)
+
+    fun update(active: Boolean, rms: Float, colorHex: String) {
+        this.active = active
+        this.rms = rms.coerceIn(0.15f, 1f)
+        paint.color = Color.parseColor(colorHex)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val count = weights.size
+        val barW = width / (count * 1.9f)
+        val gap = (width - barW * count) / (count - 1).coerceAtLeast(1)
+        val midY = height / 2f
+        val maxHalf = height * 0.44f
+        val phase = (System.currentTimeMillis() % 900L) / 900f
+
+        for (i in 0 until count) {
+            val anim = if (active) {
+                (kotlin.math.sin((phase + i * 0.18f) * Math.PI * 2.0).toFloat() * 0.35f + 0.65f)
+            } else 0.25f
+            val halfH = (maxHalf * weights[i] * (if (active) rms else 0.35f) * anim)
+                .coerceAtLeast(barW * 0.55f)
+            val left = i * (barW + gap)
+            canvas.drawRoundRect(
+                left, midY - halfH, left + barW, midY + halfH,
+                barW / 2f, barW / 2f, paint
+            )
+        }
+        if (active) {
+            postInvalidateDelayed(65L)
+        }
     }
 }
