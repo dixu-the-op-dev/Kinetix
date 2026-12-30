@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Antenna -->
+    <path android:fillColor="#00E5FF" android:pathData="M51,18h6v6h-6zM52,24h4v10h-4z" />
+    <!-- Head outer glow rim -->
+    <path android:fillColor="#38BDF8" android:pathData="M30,34h48v34h-48z" />
+    <!-- Inner visor -->
+    <path android:fillColor="#0B0D10" android:pathData="M36,40h36v22h-36z" />
+    <!-- Glowing eyes -->
+    <path android:fillColor="#00E5FF" android:pathData="M42,46h8v10h-8zM58,46h8v10h-8z" />
+    <!-- Ears -->
+    <path android:fillColor="#0284C7" android:pathData="M24,44h6v14h-6zM78,44h6v14h-6z" />
+    <!-- Torso -->
+    <path android:fillColor="#38BDF8" android:pathData="M36,72h36v18h-36z" />
+    <path android:fillColor="#00E5FF" android:pathData="M46,77h16v8h-16z" />
+</vector>

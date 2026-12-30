@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KINETIX</string>
+    <string name="accessibility_service_label">KINETIX AI Voice &amp; Gesture Control</string>
+    <string name="accessibility_service_description">Allows KINETIX to read visible UI controls (passwords excluded), execute multi-step voice commands, perform hand-gesture taps/scrolls, and display the floating Jarvis overlay.</string>
+    <string name="notification_channel_wake">Wake Word Service</string>
+    <string name="notification_channel_gesture">Hand Gesture Tracking</string>
+</resources>
